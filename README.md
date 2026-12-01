@@ -1,0 +1,50 @@
+# Project Planner
+
+A phone-first planner built from the *Project Planner App Concept* and mockup. It's an installable web app: plain HTML, CSS and JavaScript, with no build step.
+
+## Run it
+
+```bash
+python3 -m http.server 5173 --directory planner
+```
+
+Then open http://localhost:5173. To use it on a phone, put the `planner` folder on any static host (Netlify Drop, Vercel, GitHub Pages) and choose "Add to Home Screen".
+
+## What works now
+
+- **Home**: project cards (money left, open tasks, confirmed guests), a "This week" summary, and new projects from templates (Pop-up, Photo shoot, Product launch, Dinner, Blank).
+- **Budget**: shows Remaining, Spent and Committed, with a list view or a by-category view. Expense statuses are Quoted, Unpaid, Deposit paid and Paid in full. You can add due dates, vendors, receipt photos or PDFs, and notes.
+- **Currency conversion** uses Frankfurter rates. The rate is locked when you add an item and refreshed when you mark it paid. You can type the exact amount your bank charged, and each project can have its own base currency.
+- **Tasks**: a list grouped into Overdue, This week and Later; a board view you can drag; an "Assigned to me" filter; and swipe right to finish a task.
+- **To buy**: items with a price go into the budget as Committed. Ticking an item marks its budget line Paid. There is a progress line and a group-by-store option.
+- **Guests**: a status dropdown, count tiles, search, status and group filters, plus-ones, CSV import and export, and check-in mode.
+- **Share screen**: people and roles, a "Can see the budget" toggle, project settings, Excel/CSV exports, a one-page PDF summary and an activity log.
+- **Reminders**: shown in the app under the bell (payments, tasks, unanswered guests, event countdown, low budget).
+- **Offline**: the app works without signal. Rates you add offline fill in once you're back online.
+
+## Accounts and sync
+
+You sign in with your email and a 6-digit code. Projects then sync live between people and devices.
+
+- **Roles:** Owner, Editor and Viewer, with a per-person "Can see the budget" switch. The database enforces these rules.
+- **Invites:** owners invite people by email, and the invite opens in your mail app. Invited people sign in with that email address and the project appears for them.
+- **Offline:** changes made without signal wait on the phone and upload when you're back online. If two people edit the same item, the most recent save wins. Edits to different items never clash.
+- **Receipts:** photos are stored privately in the project's file storage.
+
+See **SETUP.md** for how to switch accounts on with GitHub, Vercel and Supabase.
+
+## Not built yet
+
+- Phone and email reminders. For now, reminders show inside the app.
+- RSVP links for guests
+
+## Files
+
+- `app.js`: all app logic
+- `sync.js`: keeps each device in step with the database
+- `backend.js`: connects to Supabase, plus a test backend (`?backend=mock`)
+- `supabase/schema.sql`: the database tables and access rules
+- `config.js`: your Supabase address and key, filled in automatically on Vercel
+- `styles.css`: the design
+- `sw.js`: offline caching
+- `manifest.webmanifest`: lets the app install on a phone
