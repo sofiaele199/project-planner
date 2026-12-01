@@ -262,7 +262,7 @@ function viewWelcome() {
         <label class="field"><input name="email" type="email" placeholder="name@email.com" required autocomplete="email" aria-label="Email"></label>
         <button class="btn block">Email me a code</button></form>`;
   return `<div class="screen welcome">
-    <div class="welcome-top"><img src="icon.svg" alt="" width="72" height="72"><h1>Project Planner</h1>
+    <div class="welcome-top"><img src="favicon.png" alt="" width="76" height="76"><h1>PLOT</h1><p class="tagline">Projects, taking shape.</p>
       <p>Budgets, tasks, shopping lists and guests for every project, shared live with your team.</p></div>
     <main class="content">${form}</main>
   </div>`;
