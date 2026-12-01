@@ -1,0 +1,2 @@
+[functions.plot-push]
+verify_jwt = false

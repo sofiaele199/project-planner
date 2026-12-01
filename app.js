@@ -78,14 +78,19 @@ function save() {
 }
 const me = () => S.me?.name || (Sync.user ? Sync.user.email.split('@')[0] : 'You');
 const proj = id => S.projects.find(p => p.id === id);
-function log(p, text) { p.activity.unshift({ id: uid(), who: S.me?.name || (Sync.user && person(p, meId(p))?.name) || me(), text, at: Date.now() }); p.activity = p.activity.slice(0, 60); }
+function log(p, text, budgetPrivate = false) { p.activity.unshift({ id: uid(), who: S.me?.name || (Sync.user && person(p, meId(p))?.name) || me(), text, budgetPrivate, at: Date.now() }); p.activity = p.activity.slice(0, 60); }
 function person(p, id) { return p.people.find(x => x.id === id); }
 // Who "you" are in a project: 'me' on this device only, or your member entry once signed in.
 function meId(p) {
-  const u = Sync.user; if (!u) return 'me';
+  const u = Sync.user || (Sync.enabled() && localStorage.getItem('planner.session') ? { id: localStorage.getItem('planner.session') } : null);
+  if (!u) return 'me';
   return p.people.find(x => x.userId === u.id || (x.email && x.email.toLowerCase() === u.email))?.id || null;
 }
-function myRole(p) { if (!Sync.user || p.owner === Sync.user.id) return 'owner'; return person(p, meId(p))?.role || 'viewer'; }
+function myRole(p) {
+  const id = Sync.user?.id || (Sync.enabled() && localStorage.getItem('planner.session'));
+  if (!id || p.owner === id) return 'owner';
+  return person(p, meId(p))?.role || 'viewer';
+}
 const canEdit = p => myRole(p) !== 'viewer';
 const seesBudget = p => myRole(p) === 'owner' || !!person(p, meId(p))?.seesBudget;
 function guard(p, ownerOnly) {
@@ -274,7 +279,7 @@ function weekStats() {
   let tasks = 0, pays = 0, rsvps = 0;
   for (const p of S.projects) {
     tasks += p.tasks.filter(x => x.status !== 'done' && x.due && x.due <= wk).length;
-    pays += p.expenses.filter(e => (e.status === 'unpaid' || e.status === 'deposit') && e.due && e.due <= wk).length;
+    if (seesBudget(p)) pays += p.expenses.filter(e => (e.status === 'unpaid' || e.status === 'deposit') && e.due && e.due <= wk).length;
     rsvps += p.guests.filter(g => g.status === 'pending' || g.status === 'maybe').length;
   }
   return { tasks, pays, rsvps };
@@ -296,10 +301,10 @@ function viewHome() {
   const w = weekStats(), t = today();
   const active = S.projects.filter(p => !p.date || p.date >= t).sort((a, b) => (a.date || '9') < (b.date || '9') ? -1 : 1);
   const past = S.projects.filter(p => p.date && p.date < t);
-  const rem = reminders().length;
+  const rem = reminders().length + Sync.invitations.length;
   return `<div class="screen home">
     <div class="home-head"><div><small>${fmtLong(t)}</small><h1>Your projects</h1><button id="syncStatus" class="sync" data-a="sheet" data-s="settings"></button></div>
-      <div style="display:flex;gap:8px"><button class="icon-btn" data-a="sheet" data-s="settings" aria-label="Settings">${I.gear}</button><button class="icon-btn" data-a="sheet" data-s="reminders" aria-label="Reminders">${I.bell}${rem ? '<i class="dot"></i>' : ''}</button></div></div>
+      <div style="display:flex;gap:8px"><button class="icon-btn" data-a="sheet" data-s="settings" aria-label="Settings">${I.gear}</button><button class="icon-btn" data-a="sheet" data-s="reminders" aria-label="Notifications${rem ? ` (${rem})` : ''}">${I.bell}${rem || Sync.invitationError ? '<i class="dot"></i>' : ''}</button></div></div>
     <main class="content">
       <div class="hero"><small>This week</small>
         <div class="week"><div><b>${w.tasks}</b><span>tasks due</span></div><div><b>${w.pays}</b><span>payments due</span></div><div><b>${w.rsvps}</b><span>RSVPs pending</span></div></div></div>
@@ -316,11 +321,11 @@ function viewHome() {
 function viewProject(p, tab) {
   let tabs = [['budget', 'Budget', I.wallet], ['tasks', 'Tasks', I.tasks], ['buy', 'To buy', I.cart], ['guests', 'Guests', I.users]];
   if (!seesBudget(p)) { tabs = tabs.slice(1); if (tab === 'budget') tab = 'tasks'; }
-  const body = { budget: tabBudget, tasks: tabTasks, buy: tabBuy, guests: tabGuests, people: tabPeople }[tab] || tabBudget;
+  const body = { budget: tabBudget, tasks: tabTasks, buy: tabBuy, guests: tabGuests, people: tabPeople }[tab] || (seesBudget(p) ? tabBudget : tabTasks);
   return `<div class="screen project">
     <header class="top"><a class="icon-btn" href="#/" aria-label="All projects">${I.back}</a>
       <div class="title">${p.date ? `<small>${fmtDay(p.date)}</small>` : ''}<b>${h(p.name)}</b></div>
-      <a class="icon-btn" href="#/p/${p.id}/people" aria-label="People and settings">${I.addUser}</a></header>
+      <div style="display:flex;gap:8px"><a class="icon-btn" href="#/p/${p.id}/people" aria-label="People and settings">${I.addUser}</a><button class="icon-btn" data-a="sheet" data-s="projectMenu" aria-label="Export or delete project">${I.more}</button></div></header>
     <main class="content">${body(p)}</main>
     <nav class="tabbar"><div class="inner">${tabs.map(([k, l, ic]) => `<a href="#/p/${p.id}/${k}" class="${tab === k ? 'on' : ''}">${ic}${l}</a>`).join('')}</div></nav>
   </div>`;
@@ -415,7 +420,7 @@ function itemRow(p, it) {
     <button class="box ${it.bought ? 'on' : ''}" data-a="toggleItem" data-id="${it.id}" aria-label="${it.bought ? 'Mark not bought' : 'Mark bought'}">${it.bought ? I.check : ''}</button>
     <button class="main" style="text-align:left" data-a="sheet" data-s="item" data-id="${it.id}"><div class="name">${h(it.name)}</div>${sub ? `<div class="meta">${sub}</div>` : ''}</button>
     ${it.link ? `<a href="${h(it.link)}" target="_blank" rel="noopener" class="faint" aria-label="Open link">${I.link}</a>` : ''}
-    <div class="amt num">${it.price ? money(it.price, it.currency) : ''}</div></div>`;
+    <div class="amt num">${seesBudget(p) && it.price ? money(it.price, it.currency) : ''}</div></div>`;
 }
 function tabBuy(p) {
   const n = p.items.length, bought = p.items.filter(i => i.bought);
@@ -428,8 +433,8 @@ function tabBuy(p) {
     body = Object.entries(stores).map(([s, xs]) => `<div class="group-label">${h(s)} · ${xs.filter(x => !x.bought).length} left</div><div class="stack">${xs.sort((a, b) => a.bought - b.bought).map(i => itemRow(p, i)).join('')}</div>`).join('');
   } else body = `<div class="stack wide-list">${p.items.map(i => itemRow(p, i)).join('')}</div>`;
   return `<div class="page-head"><h1>To buy</h1><button class="btn edit-only" data-a="sheet" data-s="item">${I.plus} Add item</button></div>
-    ${n ? `<div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:10px"><b>${bought.length} of ${n} bought</b><span class="muted num">${money(spent, p.currency)} of ${money(total, p.currency)}</span></div><div class="progress"><i style="width:${bought.length / n * 100}%"></i></div></div>` : ''}
-    <div class="note">${I.sync} Prices sync to your budget automatically</div>
+    ${n ? `<div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:10px"><b>${bought.length} of ${n} bought</b>${seesBudget(p) ? `<span class="muted num">${money(spent, p.currency)} of ${money(total, p.currency)}</span>` : ''}</div><div class="progress"><i style="width:${bought.length / n * 100}%"></i></div></div>` : ''}
+    ${seesBudget(p) ? `<div class="note">${I.sync} Prices sync to your budget automatically</div>` : ''}
     ${n ? `<div class="toggle-row" style="margin:0 0 12px;background:#fff;border:1px solid var(--line)">Group by store<label class="switch"><input type="checkbox" data-c="byStore" ${ui.byStore ? 'checked' : ''}><span></span></label></div>` : ''}
     ${body}`;
 }
@@ -467,6 +472,7 @@ function tabGuests(p) {
 function tabPeople(p) {
   const roleSel = x => `<select class="pill-select outline" data-c="personRole" data-id="${x.id}"><option value="editor" ${x.role === 'editor' ? 'selected' : ''}>Can edit</option><option value="viewer" ${x.role === 'viewer' ? 'selected' : ''}>Can view</option><option value="remove">Remove</option></select>`;
   const owner = myRole(p) === 'owner', cloud = !!Sync.user, mine = meId(p);
+  const activity = seesBudget(p) ? p.activity : p.activity.filter(a => a.budgetPrivate === false);
   const sub = x => x.role === 'owner' ? 'Owner · full access' : [x.note || (x.role === 'editor' ? 'Can add and edit' : 'Can see, not edit'), cloud && x.email && !x.userId ? 'invited, not joined yet' : ''].filter(Boolean).join(' · ');
   const inviteBtn = x => cloud && owner && x.email && !x.userId && x.role !== 'owner' ? `<a class="btn soft sm" href="${inviteMail(p, x)}">Email invite</a>` : '';
   const addForm = owner ? `<form class="card" data-f="person" style="margin-bottom:12px">
@@ -474,7 +480,7 @@ function tabPeople(p) {
       <label class="field"><input name="name" placeholder="Their name" required autocomplete="off"></label>
       <div style="display:flex;gap:10px"><select name="role" class="pill-select outline" style="padding:12px 34px 12px 16px"><option value="editor">Can edit</option><option value="viewer">Can view</option></select><button class="btn" style="flex:1">${cloud ? 'Add and invite' : 'Add person'}</button></div>
       ${cloud ? `<button type="button" class="btn soft block" style="margin-top:10px;border-radius:12px;padding:12px" data-a="copyLink">${I.link} Copy invite link</button>
-        <p class="muted" style="font-size:12.5px;margin-top:10px">They sign in with the email you add here (it’s free) and the project shows up for them. Only this project is shared.</p>`
+        <p class="muted" style="font-size:12.5px;margin-top:10px">They sign in with the email you add here (it’s free) and accept the invitation in notifications. Only this project is shared.</p>`
       : `<p class="muted" style="font-size:12.5px;margin-top:10px">${Sync.enabled() ? `<button type="button" style="text-decoration:underline" data-a="sheet" data-s="settings">Sign in</button> to invite people and edit together live.` : 'People you add can be assigned tasks and checklist items.'}</p>`}
     </form>` : '';
   return `<div class="page-head"><div><h1>${owner ? 'Share project' : 'People'}</h1><small>${h(p.name)}${owner ? '' : ` · you ${myRole(p) === 'editor' ? 'can edit' : 'can view'}`}</small></div></div>
@@ -485,18 +491,18 @@ function tabPeople(p) {
     </div>
     ${canEdit(p) ? `<form class="card" data-f="project" style="margin-bottom:12px"><div class="group-label" style="margin-top:0">Project settings</div>
       <label class="field"><span>Name</span><input name="name" value="${h(p.name)}" required></label>
-      <div class="two"><label class="field"><span>Event date</span><input name="date" type="date" value="${p.date || ''}"></label>
-      <label class="field"><span>Base currency</span><select name="currency">${CURRENCIES.map(c => `<option ${p.currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label></div>
-      <label class="field"><span>Total budget (${p.currency})</span><input name="budget" inputmode="decimal" value="${p.budget}"></label>
+      <div class="${seesBudget(p) ? 'two' : ''}"><label class="field"><span>Event date</span><input name="date" type="date" value="${p.date || ''}"></label>
+      ${seesBudget(p) ? `<label class="field"><span>Base currency</span><select name="currency">${CURRENCIES.map(c => `<option ${p.currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>` : ''}</div>
+      ${seesBudget(p) ? `<label class="field"><span>Total budget (${p.currency})</span><input name="budget" inputmode="decimal" value="${p.budget}"></label>` : ''}
       <button class="btn block">Save settings</button></form>` : ''}
-    <div class="card" style="margin-bottom:12px"><div class="group-label" style="margin-top:0">Export</div><div class="actions" style="flex-wrap:wrap">${seesBudget(p) ? '<button class="btn soft sm" data-a="exportBudget">Budget to Excel</button>' : ''}<button class="btn soft sm" data-a="exportGuests">Guests to Excel</button><button class="btn soft sm" data-a="printSummary">One-page summary (PDF)</button></div></div>
+    <div class="card" style="margin-bottom:12px"><div class="group-label" style="margin-top:0">Export</div><div class="actions" style="flex-wrap:wrap">${seesBudget(p) ? '<button class="btn soft sm" data-a="exportBudget">Budget to Excel</button>' : ''}<button class="btn soft sm" data-a="exportGuests">Guests to Excel</button><button class="btn soft sm" data-a="printSummary">One-page summary (PDF)</button><button class="btn soft sm" data-a="printReport">Full report (PDF)</button><button class="btn soft sm" data-a="exportProject">Project data (JSON)</button></div></div>
     <div class="group-label">Recent activity</div>
-    ${p.activity.length ? `<ul class="activity">${p.activity.slice(0, 15).map(a => `<li><b>${h(a.who)}</b> ${h(a.text)}<small>${ago(a.at)}</small></li>`).join('')}</ul>` : '<p class="muted">Nothing yet.</p>'}
+    ${activity.length ? `<ul class="activity">${activity.slice(0, 15).map(a => `<li><b>${h(a.who)}</b> ${h(a.text)}<small>${ago(a.at)}</small></li>`).join('')}</ul>` : '<p class="muted">Nothing yet.</p>'}
     ${owner ? '<button class="btn danger block" style="margin-top:20px" data-a="deleteProject">Delete project</button>' : ''}`;
 }
 const appUrl = () => location.origin + location.pathname;
 function inviteMail(p, x) {
-  const body = `Hi ${x.name.split(' ')[0]},\n\nI've added you to "${p.name}" in our project planner, so you can ${x.role === 'editor' ? 'see and edit' : 'see'} the plan.\n\nOpen ${appUrl()} and sign in with this email address (${x.email}). The project will be waiting for you.\n\n${me()}`;
+  const body = `Hi ${x.name.split(' ')[0]},\n\nI've invited you to "${p.name}" in our project planner, so you can ${x.role === 'editor' ? 'see and edit' : 'see'} the plan.\n\nOpen ${appUrl()} and sign in with this email address (${x.email}). Accept the invitation in notifications to join the project.\n\n${me()}`;
   return `mailto:${encodeURIComponent(x.email)}?subject=${encodeURIComponent(`Join "${p.name}"`)}&body=${encodeURIComponent(body)}`;
 }
 
@@ -505,7 +511,7 @@ function reminders() {
   const t = today(), out = [];
   for (const p of S.projects) {
     if (p.muted) continue;
-    for (const e of p.expenses) if ((e.status === 'unpaid' || e.status === 'deposit') && e.due) {
+    for (const e of seesBudget(p) ? p.expenses : []) if ((e.status === 'unpaid' || e.status === 'deposit') && e.due) {
       const d = daysFrom(t, e.due);
       if (d <= 3) out.push({ p, kind: 'Payment', text: `${e.name}: ${money((expTotal(e) ?? 0) - expPaid(e), p.currency)} ${d < 0 ? 'was due ' + fmtShort(e.due) : d === 0 ? 'due today' : 'due ' + fmtDay(e.due)}`, late: d < 0, sort: d, href: `#/p/${p.id}/budget` });
     }
@@ -517,7 +523,7 @@ function reminders() {
     if (stale) out.push({ p, kind: 'Guests', text: `${stale} guest${stale > 1 ? 's haven’t' : ' hasn’t'} replied in a week`, sort: 2, href: `#/p/${p.id}/guests` });
     if (p.date) { const d = daysFrom(t, p.date); if (d >= 0 && d <= 7) out.push({ p, kind: 'Event', text: d === 0 ? 'Event is today' : `Event in ${d} day${d > 1 ? 's' : ''}`, sort: d, href: `#/p/${p.id}` }); }
     const b = budgetOf(p);
-    if (p.budget > 0 && b.remaining < p.budget * 0.1) out.push({ p, kind: 'Budget', text: b.remaining < 0 ? `Over budget by ${money(-b.remaining, p.currency)}` : `Only ${money(b.remaining, p.currency)} left`, late: b.remaining < 0, sort: 1, href: `#/p/${p.id}/budget` });
+    if (seesBudget(p) && p.budget > 0 && b.remaining < p.budget * 0.1) out.push({ p, kind: 'Budget', text: b.remaining < 0 ? `Over budget by ${money(-b.remaining, p.currency)}` : `Only ${money(b.remaining, p.currency)} left`, late: b.remaining < 0, sort: 1, href: `#/p/${p.id}/budget` });
   }
   return out.sort((a, b) => a.sort - b.sort);
 }
@@ -528,7 +534,8 @@ function closeSheet() { ui.sheet = null; $('#sheet').innerHTML = ''; draftReceip
 function renderSheet() {
   if (!ui.sheet) return closeSheet();
   const { type, id } = ui.sheet, r = route(), p = r.view === 'project' ? proj(r.id) : null;
-  const fn = { expense: sheetExpense, task: sheetTask, item: sheetItem, guest: sheetGuest, newProject: sheetNewProject, reminders: sheetReminders, settings: sheetSettings, importGuests: sheetImport }[type];
+  if (type === 'expense' && p && !seesBudget(p)) { closeSheet(); return toast('Budget is private'); }
+  const fn = { expense: sheetExpense, task: sheetTask, item: sheetItem, guest: sheetGuest, newProject: sheetNewProject, reminders: sheetReminders, settings: sheetSettings, importGuests: sheetImport, projectMenu: sheetProjectMenu }[type];
   const [title, body] = fn(p, id);
   $('#sheet').innerHTML = `<div class="overlay" data-a="overlay"><div class="panel" role="dialog" aria-modal="true" aria-label="${h(title)}"><div class="panel-head"><h2>${h(title)}</h2><button class="icon-btn" data-a="close" aria-label="Close">${I.x}</button></div>${body}</div></div>`;
   const first = $('#sheet [autofocus]'); if (first && matchMedia('(hover:hover)').matches) first.focus();
@@ -604,7 +611,7 @@ function sheetTask(p, id) {
     <span class="field" style="margin-bottom:6px"><span>Status</span></span>
     <div class="seg" style="margin-bottom:14px">${Object.entries(TSTATUS).map(([k, l]) => `<label><input type="radio" name="status" value="${k}" ${x.status === k ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
     <label class="field"><span>Linked to (optional)</span><select name="link"><option value="">Nothing</option>
-      <optgroup label="Budget">${p.expenses.map(e => `<option value="e:${e.id}" ${x.link === 'e:' + e.id ? 'selected' : ''}>${h(e.name)}</option>`).join('')}</optgroup>
+      ${seesBudget(p) ? `<optgroup label="Budget">${p.expenses.map(e => `<option value="e:${e.id}" ${x.link === 'e:' + e.id ? 'selected' : ''}>${h(e.name)}</option>`).join('')}</optgroup>` : ''}
       <optgroup label="Guests">${p.guests.map(g => `<option value="g:${g.id}" ${x.link === 'g:' + g.id ? 'selected' : ''}>${h(g.name)}</option>`).join('')}</optgroup></select></label>
     <label class="field"><span>Notes</span><textarea name="notes">${h(x.notes)}</textarea></label>
     <button class="btn block">${id ? 'Save task' : 'Add task'}</button>
@@ -612,16 +619,16 @@ function sheetTask(p, id) {
 }
 
 function sheetItem(p, id) {
-  const it = p.items.find(i => i.id === id) || { currency: p.currency, category: 'Supplies' };
+  const it = p.items.find(i => i.id === id) || { currency: p.currency, category: 'Supplies' }, budget = seesBudget(p);
   return [id ? 'Edit item' : 'Add item', `<form data-f="item">
     <label class="field"><span>Item</span><input name="name" value="${h(it.name)}" placeholder="Tote bags" required autofocus autocomplete="off"></label>
-    <div class="two"><label class="field"><span>Price (total)</span><input name="price" inputmode="decimal" value="${it.price != null ? plain(it.price) : ''}" placeholder="0" autocomplete="off"></label>
+    <div class="${budget ? 'two' : ''}">${budget ? `<label class="field"><span>Price (total)</span><input name="price" inputmode="decimal" value="${it.price != null ? plain(it.price) : ''}" placeholder="0" autocomplete="off"></label>` : ''}
     <label class="field"><span>Quantity</span><input name="qty" value="${h(it.qty)}" placeholder="100" autocomplete="off"></label></div>
-    ${curPicker(p, it.currency)}
+    ${budget ? curPicker(p, it.currency || p.currency) : ''}
     <div class="two"><label class="field"><span>Where to buy</span><input name="store" value="${h(it.store)}" list="stores" placeholder="Amazon" autocomplete="off"><datalist id="stores">${[...new Set(p.items.map(i => i.store).filter(Boolean))].map(s => `<option value="${h(s)}">`).join('')}</datalist></label>
     <label class="field"><span>Who’s getting it</span><select name="who">${peopleOptions(p, it.who)}</select></label></div>
     <label class="field"><span>Link</span><input name="link" type="url" value="${h(it.link)}" placeholder="https://" autocomplete="off"></label>
-    <label class="field"><span>Budget category</span><select name="category" data-c="category">${catOptions(p, it.category)}</select></label>
+    ${budget ? `<label class="field"><span>Budget category</span><select name="category" data-c="category">${catOptions(p, it.category)}</select></label>` : ''}
     <label class="check"><input type="checkbox" name="bought" ${it.bought ? 'checked' : ''}> Bought</label>
     <button class="btn block">${id ? 'Save item' : 'Add item'}</button>
     ${id ? `<button type="button" class="btn danger block" style="margin-top:10px" data-a="deleteItem" data-id="${id}">Delete</button>` : ''}</form>`];
@@ -655,9 +662,11 @@ function sheetNewProject() {
 }
 
 function sheetReminders() {
-  const rs = reminders();
-  return ['Reminders', rs.length ? `<div class="menu-list">${rs.map(r => `<a class="row" href="${r.href}" data-a="close"><div class="main"><div class="name">${h(r.text)}</div><div class="meta"><span class="chip ${r.late ? 'red' : 'grey'}">${r.kind}</span><span>${h(r.p.name)}</span></div></div></a>`).join('')}</div>
-    <p class="muted" style="font-size:12.5px;margin-top:14px">Shown here when you open the app. Phone and email alerts come with accounts.</p>` : `<div class="empty"><b>All clear</b>Nothing due in the next few days.</div>`];
+  const rs = reminders(), invites = Sync.invitations;
+  const pending = invites.length ? `<div class="group-label" style="margin-top:0">Project invitations</div><div class="menu-list">${invites.map(x => `<div class="row"><div class="main"><div class="name">${h(x.project_name)}</div><div class="meta">Invited to ${x.role === 'editor' ? 'edit' : 'view'}${x.sees_budget ? ' · budget visible' : ' · budget private'}</div></div><button class="btn sm" data-a="acceptInvite" data-pid="${h(x.project_id)}" data-id="${h(x.member_id)}">Accept</button></div>`).join('')}</div>` : '';
+  const due = rs.length ? `<div class="group-label">Reminders</div><div class="menu-list">${rs.map(r => `<a class="row" href="${r.href}" data-a="close"><div class="main"><div class="name">${h(r.text)}</div><div class="meta"><span class="chip ${r.late ? 'red' : 'grey'}">${r.kind}</span><span>${h(r.p.name)}</span></div></div></a>`).join('')}</div>` : '';
+  const error = Sync.invitationError ? `<div class="note amber">${h(Sync.invitationError)} <button class="link" data-a="refreshInvites">Retry</button></div>` : '';
+  return ['Notifications', `${error}${pending}${due}${!invites.length && !rs.length && !error ? '<div class="empty"><b>All clear</b>No invitations or reminders right now.</div>' : ''}`];
 }
 
 function accountSection() {
@@ -674,14 +683,33 @@ function accountSection() {
       <label class="field"><input name="email" type="email" placeholder="name@email.com" required autocomplete="email"></label>
       <button class="btn block">Email me a code</button></form>`;
 }
+function pushSection() {
+  if (!Sync.user) return '';
+  const state = Sync.pushState;
+  const text = state === 'enabled' ? 'Notifications are on for this device.' : state === 'blocked' ? 'Notifications are blocked in your browser settings.' : state === 'error' ? 'Couldn’t check notification settings. Try again.' : state === 'unavailable' ? 'Push notifications need a supported browser and server setup. On iPhone, install Plot on your Home Screen first.' : 'Get notifications about project invitations and changes, even when Plot is closed.';
+  return `<div class="card" style="margin-bottom:16px"><div class="group-label" style="margin-top:0">Push notifications</div><p class="muted" style="font-size:13.5px;margin-bottom:12px">${h(text)}</p>${state === 'enabled' ? '<button class="btn ghost sm" data-a="disablePush">Turn off</button>' : state === 'disabled' || state === 'error' ? '<button class="btn soft sm" data-a="enablePush">Turn on notifications</button>' : ''}</div>`;
+}
 function sheetSettings() {
   const local = !Sync.user;
-  return ['Settings', `${accountSection()}<form data-f="settings"><label class="field"><span>Your name (shown to people you share with)</span><input name="name" value="${h(S.me?.name)}" placeholder="Elena" autocomplete="off"></label><button class="btn block">Save</button></form>
+  return ['Settings', `${accountSection()}${pushSection()}<form data-f="settings"><label class="field"><span>Your name (shown to people you share with)</span><input name="name" value="${h(S.me?.name)}" placeholder="Elena" autocomplete="off"></label><button class="btn block">Save</button></form>
     <div class="group-label">Backup</div>
     <p class="muted" style="font-size:13.5px;margin-bottom:10px">${local ? 'Your projects are saved on this device only. Export a backup now and then, or to move to another device.' : 'Your projects are stored in your account. You can still download a copy.'}</p>
     <div class="menu-list"><button class="row" data-a="exportBackup">Export backup file</button>${local ? `<label class="row" style="cursor:pointer">Restore from backup…<input type="file" accept="application/json,.json" data-c="restore" hidden></label>` : ''}</div>
     <div class="group-label">Install on your phone</div>
     <p class="muted" style="font-size:13.5px">iPhone: open in Safari, tap Share, then “Add to Home Screen”. Android: open in Chrome, tap ⋮, then “Install app”.</p>`];
+}
+
+function sheetProjectMenu(p) {
+  const owner = myRole(p) === 'owner';
+  return [p.name, `<div class="group-label" style="margin-top:0">Export</div>
+    <div class="menu-list"><button class="row" data-a="printReport"><div class="main"><div class="name">Full report (PDF)</div><div class="meta">${seesBudget(p) ? 'Every expense with vendor, currency, rate, paid and outstanding, plus tasks, shopping and guests' : 'Tasks, shopping and guests'}</div></div></button>
+      <button class="row" data-a="printSummary"><div class="main"><div class="name">One-page summary (PDF)</div></div></button>
+      ${seesBudget(p) ? '<button class="row" data-a="exportBudget"><div class="main"><div class="name">Budget spreadsheet (CSV)</div><div class="meta">Opens in Excel, Numbers or Google Sheets</div></div></button>' : ''}
+      <button class="row" data-a="exportGuests"><div class="main"><div class="name">Guests spreadsheet (CSV)</div></div></button>
+      <button class="row" data-a="exportProject"><div class="main"><div class="name">Project data (JSON)</div><div class="meta">Complete copy of this project for your records or another system</div></div></button></div>
+    <p class="muted" style="font-size:12.5px;margin-top:10px">For PDFs, choose “Save as PDF” in the print dialog.</p>
+    <div class="group-label">Danger zone</div>
+    ${owner ? '<button class="btn danger block" data-a="deleteProject">Delete project</button><p class="muted" style="font-size:12.5px;margin-top:8px">Export a report first if you need the numbers later. Deleting removes it for everyone it’s shared with.</p>' : '<p class="muted" style="font-size:13.5px">Only the project owner can delete this project.</p>'}`];
 }
 
 function sheetImport() {
@@ -702,13 +730,34 @@ const A = {
   taskView: el => { ui.taskView = el.dataset.v; render(); },
   guestFilter: el => { ui.guestFilter = el.dataset.v; render(); },
   checkinMode: () => { ui.checkin = !ui.checkin; ui.guestSearch = ''; render(); },
-  signOut: async () => { if (!confirm('Sign out on this device?')) return; closeSheet(); await Sync.backend.signOut(); },
+  signOut: async () => {
+    if (!confirm('Sign out on this device?')) return;
+    try { await Sync.disablePush(); closeSheet(); await Sync.backend.signOut(); }
+    catch (e) { toast('Couldn’t sign out: ' + e.message); }
+  },
   changeEmail: () => { ui.signinEmail = ''; ui.sheet ? renderSheet() : render(); },
+  refreshInvites: () => Sync.refreshInvitations(),
+  enablePush: async el => {
+    el.disabled = true;
+    try { await Sync.enablePush(); renderSheet(); toast('Notifications enabled'); }
+    catch (e) { await Sync.refreshPush(); renderSheet(); toast('Couldn’t enable notifications: ' + e.message); }
+  },
+  disablePush: async el => {
+    el.disabled = true;
+    try { await Sync.disablePush(); renderSheet(); toast('Notifications turned off'); }
+    catch (e) { el.disabled = false; toast('Couldn’t turn off notifications: ' + e.message); }
+  },
+  acceptInvite: async el => {
+    el.disabled = true;
+    try { const pulled = await Sync.acceptInvite(el.dataset.pid, el.dataset.id); toast(pulled ? 'Invitation accepted' : 'Invitation accepted, but the project couldn’t load. Check your connection.'); }
+    catch (e) { toast('Couldn’t accept invitation: ' + e.message); await Sync.refreshInvitations(); }
+    finally { el.disabled = false; }
+  },
   copyLink: async () => { try { await navigator.clipboard.writeText(appUrl()); toast('Link copied. They sign in with the email you added.'); } catch { prompt('Copy this link', appUrl()); } },
   toggleTask: el => toggleTask(el.dataset.id),
   toggleItem: el => {
     const p = proj(route().id), it = p.items.find(i => i.id === el.dataset.id);
-    it.bought = !it.bought; syncItemToBudget(p, it);
+    it.bought = !it.bought; if (seesBudget(p)) syncItemToBudget(p, it);
     log(p, `${it.bought ? 'bought' : 'unticked'} ${it.name}`); save(); render();
   },
   arrive: el => { const p = proj(route().id), g = p.guests.find(x => x.id === el.dataset.id); g.arrived = !g.arrived; save(); render(); },
@@ -716,21 +765,26 @@ const A = {
     const p = proj(route().id), e = p.expenses.find(x => x.id === el.dataset.id);
     if (!confirm(`Delete “${e.name}”?`)) return;
     if (e.itemId) { const it = p.items.find(i => i.id === e.itemId); if (it) { it.expenseId = null; it.price = null; } }
-    p.expenses = p.expenses.filter(x => x !== e); log(p, `deleted expense ${e.name}`); save(); closeSheet(); render();
+    p.expenses = p.expenses.filter(x => x !== e); log(p, `deleted expense ${e.name}`, true); save(); closeSheet(); render();
   },
   deleteTask: el => { const p = proj(route().id); const x = p.tasks.find(t => t.id === el.dataset.id); if (!confirm(`Delete “${x.title}”?`)) return; p.tasks = p.tasks.filter(t => t !== x); save(); closeSheet(); render(); },
   deleteItem: el => {
     const p = proj(route().id), it = p.items.find(i => i.id === el.dataset.id);
-    if (!confirm(`Delete “${it.name}” from the list?`)) return;
-    if (it.expenseId && confirm('Also remove it from the budget?\n\nOK = remove from budget too\nCancel = keep the budget line')) p.expenses = p.expenses.filter(e => e.id !== it.expenseId);
-    else if (it.expenseId) { const e = p.expenses.find(x => x.id === it.expenseId); if (e) e.itemId = null; }
+    if (!confirm(`Delete “${it.name}” from the list?${seesBudget(p) ? '' : '\n\nAny linked budget entry will be kept.'}`)) return;
+    if (seesBudget(p) && it.expenseId && confirm('Also remove it from the budget?\n\nOK = remove from budget too\nCancel = keep the budget line')) p.expenses = p.expenses.filter(e => e.id !== it.expenseId);
+    else if (seesBudget(p) && it.expenseId) { const e = p.expenses.find(x => x.id === it.expenseId); if (e) e.itemId = null; }
     p.items = p.items.filter(i => i !== it); log(p, `removed ${it.name} from the list`); save(); closeSheet(); render();
   },
   deleteGuest: el => { const p = proj(route().id); const g = p.guests.find(x => x.id === el.dataset.id); if (!confirm(`Remove ${g.name}?`)) return; p.guests = p.guests.filter(x => x !== g); save(); closeSheet(); render(); },
-  deleteProject: () => { const p = proj(route().id); if (!confirm(`Delete “${p.name}” and everything in it? This can’t be undone.`)) return; S.projects = S.projects.filter(x => x !== p); save(); go('#/'); },
+  deleteProject: () => {
+    const p = proj(route().id), shared = p.people.length > 1;
+    if (!confirm(`Delete “${p.name}” and everything in it${shared ? ' for everyone it’s shared with' : ''}? This can’t be undone.\n\nTip: export a full report first if you need the numbers.`)) return;
+    S.projects = S.projects.filter(x => x !== p); save(); closeSheet(); go('#/'); toast(`“${p.name}” deleted`);
+  },
   clearSamples: () => { if (!confirm('Remove the sample projects?')) return; S.projects = S.projects.filter(p => !p.sample); save(); render(); },
   viewReceipt: async () => {
     const p = proj(route().id), e = p.expenses.find(x => x.id === ui.sheet.id), r0 = draftReceipt || e?.receipt; if (!r0) return;
+    if (!seesBudget(p)) return toast('Budget is private');
     let r = r0;
     if (!r.data && r.path) { try { r = { ...r, data: await Sync.backend.receiptUrl(r.path) }; } catch { return toast('Couldn’t load the receipt. Are you online?'); } }
     if (!r.data) return toast('This receipt is still uploading from another device');
@@ -740,6 +794,7 @@ const A = {
   removeReceipt: () => { draftReceipt = null; $('#receiptBox').innerHTML = receiptBox(null); },
   exportBudget: () => {
     const p = proj(route().id);
+    if (!seesBudget(p)) return toast('Budget is private');
     const rows = [['Item', 'Category', 'Vendor', 'Amount', 'Currency', 'Rate', 'Rate date', `Total (${p.currency})`, `Paid (${p.currency})`, 'Status', 'Due', 'Notes']];
     for (const e of p.expenses) rows.push([e.name, e.category, e.vendor, e.amount, e.currency, e.rate, e.rateDate, (expTotal(e) ?? 0).toFixed(2), expPaid(e).toFixed(2), STATUS[e.status], e.due, e.notes]);
     const b = budgetOf(p); rows.push([], ['Total budget', '', '', '', '', '', '', p.budget], ['Spent', '', '', '', '', '', '', b.spent.toFixed(2)], ['Committed', '', '', '', '', '', '', b.committed.toFixed(2)], ['Remaining', '', '', '', '', '', '', b.remaining.toFixed(2)]);
@@ -752,7 +807,14 @@ const A = {
     download(`${p.name} guests.csv`, toCSV(rows));
   },
   printSummary: () => printSummary(proj(route().id)),
-  exportBackup: () => download(`planner-backup-${today()}.json`, JSON.stringify(S), 'application/json'),
+  printReport: () => printReport(proj(route().id)),
+  exportProject: () => {
+    const p = proj(route().id), copy = projectForExport(p);
+    const b = seesBudget(p) ? budgetOf(p) : null;
+    const out = { format: 'plot-project', version: 1, exportedAt: new Date().toISOString(), ...(b ? { totals: { currency: p.currency, budget: p.budget, spent: +b.spent.toFixed(2), committed: +b.committed.toFixed(2), quoted: +b.quoted.toFixed(2), remaining: +b.remaining.toFixed(2) } } : {}), project: copy };
+    download(`${p.name} ${today()}.json`, JSON.stringify(out, null, 2), 'application/json');
+  },
+  exportBackup: () => download(`planner-backup-${today()}.json`, JSON.stringify({ ...S, projects: S.projects.map(projectForExport) }), 'application/json'),
 };
 
 function toggleTask(id) {
@@ -803,6 +865,7 @@ const C = { // change handlers
 // ───────────────────────── form submits ─────────────────────────
 const F = {
   async expense(f, p) {
+    if (!seesBudget(p)) return toast('Budget is private');
     const id = ui.sheet.id, old = p.expenses.find(x => x.id === id);
     const fd = new FormData(f);
     const amount = old?.itemId ? old.amount : num(fd.get('amount'));
@@ -822,8 +885,8 @@ const F = {
     if (status === 'paid' && currency !== p.currency) e.baseOverride = num(fd.get('baseOverride')); else e.baseOverride = null;
     if (nowPaid) e.paidDate = today();
     if (draftReceipt !== undefined) e.receipt = draftReceipt;
-    if (!old) { p.expenses.push(e); log(p, `added ${e.name}`); }
-    else log(p, nowPaid ? `marked ${e.name} as paid` : `updated ${e.name}`);
+    if (!old) { p.expenses.push(e); log(p, `added ${e.name}`, true); }
+    else log(p, nowPaid ? `marked ${e.name} as paid` : `updated ${e.name}`, true);
     afterSave(p);
   },
   task(f, p) {
@@ -836,15 +899,18 @@ const F = {
   async item(f, p) {
     const fd = new FormData(f), id = ui.sheet.id, old = p.items.find(i => i.id === id);
     const it = old || { id: uid() };
-    const price = num(fd.get('price')), currency = fd.get('currency') || p.currency;
-    const curChanged = !old || old.price !== price || old.currency !== currency;
-    Object.assign(it, { name: fd.get('name').trim(), qty: fd.get('qty').trim(), store: fd.get('store').trim(), link: fd.get('link').trim(), who: fd.get('who'), category: fd.get('category') === '__new' ? 'Supplies' : fd.get('category'), bought: fd.get('bought') === 'on', price, currency });
-    if (price > 0 && currency !== p.currency && (curChanged || it.rate == null)) { const r = await getRate(currency, p.currency); it.rate = r?.rate ?? null; }
-    else if (currency === p.currency) it.rate = 1;
-    const e = it.expenseId && p.expenses.find(x => x.id === it.expenseId);
+    const budget = seesBudget(p), price = budget ? num(fd.get('price')) : null, currency = budget ? (fd.get('currency') || p.currency) : null;
+    const curChanged = budget && (!old || old.price !== price || old.currency !== currency);
+    Object.assign(it, { name: fd.get('name').trim(), qty: fd.get('qty').trim(), store: fd.get('store').trim(), link: fd.get('link').trim(), who: fd.get('who'), bought: fd.get('bought') === 'on' });
+    if (budget) {
+      Object.assign(it, { category: fd.get('category') === '__new' ? 'Supplies' : fd.get('category'), price, currency });
+      if (price > 0 && currency !== p.currency && (curChanged || it.rate == null)) { const r = await getRate(currency, p.currency); it.rate = r?.rate ?? null; }
+      else if (currency === p.currency) it.rate = 1;
+    }
+    const e = budget && it.expenseId && p.expenses.find(x => x.id === it.expenseId);
     if (e && curChanged) e.rate = null; // force relock below
     if (!old) { p.items.push(it); log(p, `added ${it.name} to the list`); }
-    syncItemToBudget(p, it);
+    if (budget) syncItemToBudget(p, it);
     if (e && e.rate == null) e.rate = it.rate;
     afterSave(p);
   },
@@ -869,7 +935,7 @@ const F = {
   person(f, p) {
     const fd = new FormData(f), name = fd.get('name').trim(), email = fd.get('email').trim().toLowerCase(); if (!name) return;
     if (email && p.people.some(x => x.email?.toLowerCase() === email)) return toast(`${email} is already on this project`);
-    const x = { id: 'm_' + uid(), name, email, role: fd.get('role'), seesBudget: fd.get('role') === 'editor' };
+    const x = { id: 'm_' + uid(), name, email, role: fd.get('role'), seesBudget: false };
     p.people.push(x); log(p, `invited ${name}`); save(); render();
     if (Sync.user && email) { toast(`${name} added. Opening your email to send the invite…`); setTimeout(() => { location.href = inviteMail(p, x); }, 600); }
     else toast(`${name} added`);
@@ -885,9 +951,10 @@ const F = {
     catch (e) { toast(/expired|invalid|wrong/i.test(e.message) ? 'That code didn’t work. Check it or ask for a new one.' : e.message); }
   },
   async project(f, p) {
-    const fd = new FormData(f), cur = fd.get('currency'), oldCur = p.currency;
-    Object.assign(p, { name: fd.get('name').trim(), date: fd.get('date') || null, budget: num(fd.get('budget')) || 0 });
-    if (cur !== oldCur) {
+    const fd = new FormData(f), budget = seesBudget(p), cur = budget ? fd.get('currency') : p.currency, oldCur = p.currency;
+    Object.assign(p, { name: fd.get('name').trim(), date: fd.get('date') || null });
+    if (budget) p.budget = num(fd.get('budget')) || 0;
+    if (budget && cur !== oldCur) {
       p.currency = cur; toast('Converting to ' + cur + '…');
       for (const e of p.expenses) { const r = await getRate(e.currency, cur, e.rateDate || today()); e.rate = r?.rate ?? null; e.baseOverride = null; }
       for (const it of p.items) { const r = await getRate(it.currency, cur); it.rate = r?.rate ?? null; }
@@ -921,7 +988,7 @@ const F = {
 function afterSave(p) {
   save(); closeSheet(); render();
   const b = budgetOf(p);
-  if (p.budget > 0 && b.remaining < 0) toast(`Heads up: ${money(-b.remaining, p.currency)} over budget`);
+  if (seesBudget(p) && p.budget > 0 && b.remaining < 0) toast(`Heads up: ${money(-b.remaining, p.currency)} over budget`);
 }
 
 // ───────────────────────── files, csv, print ─────────────────────────
@@ -939,6 +1006,13 @@ async function compressFile(file) {
   return { type: 'image/jpeg', name: file.name, data: c.toDataURL('image/jpeg', 0.72) };
 }
 const toCSV = rows => '﻿' + rows.map(r => r.map(v => { v = String(v ?? ''); return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }).join(',')).join('\r\n');
+function projectForExport(p) {
+  if (seesBudget(p)) return p;
+  const copy = { ...p, expenses: [], items: p.items.map(i => ({ ...i })), activity: p.activity.filter(a => a.budgetPrivate === false) };
+  delete copy.budget;
+  for (const item of copy.items) { delete item.price; delete item.rate; delete item.expenseId; }
+  return copy;
+}
 function download(name, text, type = 'text/csv') {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' })); a.download = name;
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -956,16 +1030,55 @@ function parseCSV(t) {
   row.push(cur); rows.push(row); return rows;
 }
 function printSummary(p) {
-  const b = budgetOf(p), t = today();
+  const budget = seesBudget(p), b = budget ? budgetOf(p) : null, t = today();
   const open = p.tasks.filter(x => x.status !== 'done').sort((a, c) => (a.due || '9').localeCompare(c.due || '9'));
   const c = k => p.guests.filter(g => g.status === k).length;
   const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups to print the summary');
   w.document.write(`<!doctype html><title>${h(p.name)} summary</title><style>body{font:13px/1.45 -apple-system,"Segoe UI",sans-serif;color:#16211c;max-width:720px;margin:32px auto;padding:0 20px}h1{font-size:24px;margin:0}h2{font-size:15px;margin:22px 0 8px;border-bottom:1px solid #ddd;padding-bottom:4px}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:4px 6px;border-bottom:1px solid #eee}td.r,th.r{text-align:right}.k{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.k div{border:1px solid #ddd;border-radius:8px;padding:8px}.k b{display:block;font-size:18px}@media print{body{margin:0}}</style>
     <h1>${h(p.name)}</h1><p>${p.date ? fmtLong(p.date) : ''} · Summary as of ${fmtShort(t)}</p>
-    <h2>Budget (${p.currency})</h2><div class="k"><div>Total<b>${money(p.budget, p.currency)}</b></div><div>Spent<b>${money(b.spent, p.currency)}</b></div><div>Committed<b>${money(b.committed, p.currency)}</b></div><div>Remaining<b>${money(b.remaining, p.currency)}</b></div></div>
-    <table style="margin-top:10px"><tr><th>Item</th><th>Category</th><th>Status</th><th class="r">Amount</th></tr>${p.expenses.map(e => `<tr><td>${h(e.name)}</td><td>${h(e.category)}</td><td>${STATUS[e.status]}</td><td class="r">${money(expTotal(e), p.currency)}</td></tr>`).join('')}</table>
+    ${budget ? `<h2>Budget (${p.currency})</h2><div class="k"><div>Total<b>${money(p.budget, p.currency)}</b></div><div>Spent<b>${money(b.spent, p.currency)}</b></div><div>Committed<b>${money(b.committed, p.currency)}</b></div><div>Remaining<b>${money(b.remaining, p.currency)}</b></div></div>
+    <table style="margin-top:10px"><tr><th>Item</th><th>Category</th><th>Status</th><th class="r">Amount</th></tr>${p.expenses.map(e => `<tr><td>${h(e.name)}</td><td>${h(e.category)}</td><td>${STATUS[e.status]}</td><td class="r">${money(expTotal(e), p.currency)}</td></tr>`).join('')}</table>` : ''}
     <h2>Open tasks</h2><table>${open.map(x => `<tr><td>${h(x.title)}</td><td>${h(personName(p, x.assignee))}</td><td class="r">${x.due ? fmtShort(x.due) : ''}</td></tr>`).join('') || '<tr><td>None</td></tr>'}</table>
     <h2>Guests</h2><p>${c('confirmed')} confirmed · ${c('pending') + c('maybe')} pending · ${c('declined')} declined · ${c('notsent')} not sent</p>
+    <script>onload=()=>print()<\/script>`);
+  w.document.close();
+}
+
+// Detailed report for accounting and records; the browser's print dialog saves it as a PDF.
+function printReport(p) {
+  const t = today(), cur = p.currency, m = n => money(n, cur, true), budget = seesBudget(p), b = budget ? budgetOf(p) : null;
+  const exps = [...p.expenses].sort((a, c) => (a.category || '').localeCompare(c.category || '') || a.name.localeCompare(c.name));
+  const byCat = {};
+  for (const e of exps) { const k = e.category || 'Other', x = byCat[k] ||= { total: 0, paid: 0, quoted: 0, n: 0 }; if (e.status === 'quoted') x.quoted += expTotal(e) ?? 0; else { x.total += expTotal(e) ?? 0; x.paid += expPaid(e); } x.n++; }
+  const sum = (arr, f) => arr.reduce((s, e) => s + f(e), 0), counted = exps.filter(e => e.status !== 'quoted');
+  const done = p.tasks.filter(x => x.status === 'done').length;
+  const cnt = k => p.guests.filter(g => g.status === k).length;
+  const people = p.people.map(x => `${h(x.name)} (${x.role})`).join(', ');
+  const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups to create the report');
+  w.document.write(`<!doctype html><title>${h(p.name)} report ${t}</title><style>
+    body{font:11.5px/1.45 -apple-system,"Segoe UI",sans-serif;color:#16211c;max-width:960px;margin:28px auto;padding:0 20px}
+    h1{font-size:22px;margin:0}h2{font-size:14px;margin:22px 0 8px;border-bottom:1.5px solid #16211c;padding-bottom:3px;break-after:avoid}
+    table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:4px 5px;border-bottom:1px solid #e4e4e4;vertical-align:top}th{font-size:10.5px;text-transform:uppercase;color:#555}
+    .r{text-align:right;white-space:nowrap}tfoot td{font-weight:700;border-top:1.5px solid #16211c}.muted{color:#666}
+    .k{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.k div{border:1px solid #ddd;border-radius:6px;padding:7px}.k b{display:block;font-size:15px}
+    tr{break-inside:avoid}@page{size:A4 landscape;margin:14mm}@media print{body{margin:0;max-width:none}}</style>
+    <h1>${h(p.name)}</h1>
+    <p class="muted">${p.date ? 'Event date ' + fmtLong(p.date) + ' · ' : ''}Report generated ${new Date().toLocaleString('en-US')} by ${h(me())}${budget ? ` · Base currency ${cur}` : ''}<br>People: ${people || '—'}</p>
+    ${budget ? `<h2>Budget summary (${cur})</h2>
+    <div class="k"><div>Budget<b>${m(p.budget)}</b></div><div>Spent (paid)<b>${m(b.spent)}</b></div><div>Committed (owed)<b>${m(b.committed)}</b></div><div>Quoted (not counted)<b>${m(b.quoted)}</b></div><div>Remaining<b>${m(b.remaining)}</b></div></div>
+    ${b.pending ? `<p class="muted">${b.pending} expense${b.pending > 1 ? 's have' : ' has'} no exchange rate yet and ${b.pending > 1 ? 'are' : 'is'} not included in the totals.</p>` : ''}
+    <h2>By category</h2><table><thead><tr><th>Category</th><th class="r">Items</th><th class="r">Quoted</th><th class="r">Total</th><th class="r">Paid</th><th class="r">Outstanding</th></tr></thead><tbody>
+    ${Object.entries(byCat).map(([k, x]) => `<tr><td>${h(k)}</td><td class="r">${x.n}</td><td class="r">${x.quoted ? m(x.quoted) : ''}</td><td class="r">${m(x.total)}</td><td class="r">${m(x.paid)}</td><td class="r">${m(x.total - x.paid)}</td></tr>`).join('') || '<tr><td colspan="6">No expenses</td></tr>'}</tbody></table>
+    <h2>Expense ledger</h2><table><thead><tr><th>Item</th><th>Category</th><th>Vendor</th><th>Status</th><th>Due</th><th class="r">Original</th><th class="r">Rate</th><th class="r">Total ${cur}</th><th class="r">Paid ${cur}</th><th class="r">Outstanding</th><th>Receipt</th><th>Notes</th></tr></thead><tbody>
+    ${exps.map(e => { const tot = expTotal(e), paid = expPaid(e); return `<tr><td>${h(e.name)}</td><td>${h(e.category)}</td><td>${h(e.vendor)}</td><td>${STATUS[e.status] || ''}</td><td>${e.due ? fmtShort(e.due) : ''}</td>
+      <td class="r">${money(e.amount, e.currency, true)}</td><td class="r">${e.currency === cur ? '' : e.baseOverride != null ? 'bank amount' : e.rate != null ? `${(+e.rate).toFixed(4)}${e.rateDate ? `<br><span class="muted">${e.rateDate}</span>` : ''}` : 'pending'}</td>
+      <td class="r">${tot == null ? '—' : m(tot)}</td><td class="r">${m(paid)}</td><td class="r">${e.status === 'quoted' || tot == null ? '—' : m(tot - paid)}</td><td>${e.receipt ? 'Yes' : ''}</td><td>${h(e.notes)}</td></tr>`; }).join('') || '<tr><td colspan="12">No expenses</td></tr>'}</tbody>
+    ${exps.length ? `<tfoot><tr><td colspan="7">Totals (excluding quotes)</td><td class="r">${m(sum(counted, e => expTotal(e) ?? 0))}</td><td class="r">${m(sum(counted, expPaid))}</td><td class="r">${m(sum(counted, e => (expTotal(e) ?? 0) - expPaid(e)))}</td><td colspan="2"></td></tr></tfoot>` : ''}</table>` : ''}
+    <h2>Shopping list</h2><table><thead><tr><th>Item</th><th>Qty</th><th>Store</th><th>Who</th><th class="r">Price</th><th>Bought</th></tr></thead><tbody>
+    ${p.items.map(i => `<tr><td>${h(i.name)}</td><td>${h(i.qty)}</td><td>${h(i.store)}</td><td>${h(personName(p, i.who))}</td><td class="r">${i.price != null && budget ? money(i.price, i.currency || cur, true) : ''}</td><td>${i.bought ? 'Yes' : ''}</td></tr>`).join('') || '<tr><td colspan="6">No items</td></tr>'}</tbody></table>
+    <h2>Tasks (${done} of ${p.tasks.length} done)</h2><table><thead><tr><th>Task</th><th>Status</th><th>Priority</th><th>Assigned to</th><th>Due</th></tr></thead><tbody>
+    ${[...p.tasks].sort((a, c) => (a.due || '9').localeCompare(c.due || '9')).map(x => `<tr><td>${h(x.title)}</td><td>${TSTATUS[x.status] || ''}</td><td>${PRIORITY[x.priority] || ''}</td><td>${h(personName(p, x.assignee))}</td><td>${x.due ? fmtShort(x.due) : ''}</td></tr>`).join('') || '<tr><td colspan="5">No tasks</td></tr>'}</tbody></table>
+    <h2>Guests</h2><p>${p.guests.length} invited · ${cnt('confirmed')} confirmed · ${cnt('pending') + cnt('maybe')} pending · ${cnt('declined')} declined · ${cnt('notsent')} not sent · ${p.guests.filter(g => g.arrived).length} arrived</p>
     <script>onload=()=>print()<\/script>`);
   w.document.close();
 }

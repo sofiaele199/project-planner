@@ -26,12 +26,28 @@ function supabaseBackend(url, key) {
     async signOut() { await sb.auth.signOut(); },
     async setName(name) { await sb.auth.updateUser({ data: { name } }); const { error } = await sb.rpc('claim_invites', { display_name: name }); fail(error); },
     async claim(name) { const { error } = await sb.rpc('claim_invites', { display_name: name || null }); fail(error); },
+    async invitations() { const { data, error } = await sb.rpc('pending_invites'); fail(error); return data; },
+    async acceptInvite(pid, id, name) { const { error } = await sb.rpc('accept_invite', { pid, member_id: id, display_name: name || null }); fail(error); },
+    async savePush(subscription) { const { error } = await sb.from('push_subscriptions').upsert({ endpoint: subscription.endpoint, subscription }); fail(error); },
+    async removePush(endpoint) { const { error } = await sb.from('push_subscriptions').delete().eq('endpoint', endpoint); fail(error); },
+    async hasPush(endpoint) { const { data, error } = await sb.from('push_subscriptions').select('endpoint').eq('endpoint', endpoint).maybeSingle(); fail(error); return !!data; },
     async pull() {
       const projects = await all(() => sb.from('projects').select('*').eq('deleted', false).order('id'));
       const ids = projects.map(p => p.id);
       if (!ids.length) return { projects, members: [], entities: [] };
-      const members = await all(() => sb.from('members').select('*').in('project_id', ids).order('project_id').order('id'));
-      const entities = await all(() => sb.from('entities').select('*').in('project_id', ids).eq('deleted', false).order('project_id').order('id'));
+      const [members, entities, finances, costs] = await Promise.all([
+        all(() => sb.from('members').select('*').in('project_id', ids).order('project_id').order('id')),
+        all(() => sb.from('entities').select('*').in('project_id', ids).eq('deleted', false).order('project_id').order('id')),
+        all(() => sb.from('project_finances').select('project_id,budget').in('project_id', ids).order('project_id')),
+        all(() => sb.from('item_finances').select('project_id,id,data').in('project_id', ids).order('project_id').order('id')),
+      ]);
+      const budgets = new Map(finances.map(f => [f.project_id, f.budget]));
+      const itemCosts = new Map(costs.map(c => [JSON.stringify([c.project_id, c.id]), c.data]));
+      for (const p of projects) if (budgets.has(p.id)) p.data = { ...p.data, budget: budgets.get(p.id) };
+      for (const e of entities) {
+        const cost = e.kind === 'item' && itemCosts.get(JSON.stringify([e.project_id, e.id]));
+        if (cost) e.data = { ...e.data, ...cost };
+      }
       return { projects, members, entities };
     },
     async upsert(table, rows) {
@@ -65,11 +81,19 @@ function mockBackend() {
   const role = (db, pid) => {
     const p = db.projects[pid]; if (!p || !me) return null;
     if (p.owner === me.id) return 'owner';
-    const m = Object.values(db.members).find(m => m.project_id === pid && (m.user_id === me.id || m.email.toLowerCase() === me.email));
+    const m = Object.values(db.members).find(m => m.project_id === pid && m.user_id === me.id);
     return m?.role || null;
   };
-  const seesBudget = (db, pid) => role(db, pid) === 'owner' || Object.values(db.members).some(m => m.project_id === pid && m.sees_budget && (m.user_id === me.id || m.email.toLowerCase() === me.email));
-  const canSee = (db, t, r) => t === 'projects' ? !!role(db, r.id) : t === 'members' ? !!role(db, r.project_id) : !!role(db, r.project_id) && (r.kind !== 'expense' || seesBudget(db, r.project_id));
+  const seesBudget = (db, pid) => !!me && (role(db, pid) === 'owner' || Object.values(db.members).some(m => m.project_id === pid && m.sees_budget && m.user_id === me.id));
+  const canSee = (db, t, r) => t === 'projects' ? !!role(db, r.id) : t === 'members' ? !!role(db, r.project_id) || !!me && !r.user_id && r.email.toLowerCase() === me.email : !!role(db, r.project_id) && (r.kind !== 'expense' || seesBudget(db, r.project_id)) && (r.kind !== 'activity' || r.data.budgetPrivate === false || seesBudget(db, r.project_id));
+  function visibleRow(db, table, row) {
+    const copy = JSON.parse(JSON.stringify(row));
+    if (table === 'projects' && !seesBudget(db, row.id)) delete copy.data.budget;
+    if (table === 'entities' && row.kind === 'item' && !seesBudget(db, row.project_id)) {
+      delete copy.data.price; delete copy.data.rate; delete copy.data.expenseId;
+    }
+    return copy;
+  }
   const emit = (table, type, row) => bc.postMessage({ table, type, row });
   const delay = () => new Promise(r => setTimeout(r, 60));
   return {
@@ -85,15 +109,26 @@ function mockBackend() {
     async setName(name) { me.name = name; sessionStorage.setItem('mockuser', JSON.stringify(me)); await this.claim(name); },
     async claim(name) {
       const db = load();
-      for (const m of Object.values(db.members)) if (m.email.toLowerCase() === me.email) { m.user_id = me.id; if (name) m.name = name; emit('members', 'UPDATE', m); }
+      for (const m of Object.values(db.members)) if (m.user_id === me.id) { if (name) m.name = name; emit('members', 'UPDATE', m); }
       store(db);
+    },
+    async invitations() {
+      const db = load();
+      return Object.values(db.members).filter(m => me && !m.user_id && m.email.toLowerCase() === me.email && db.projects[m.project_id] && !db.projects[m.project_id].deleted)
+        .map(m => ({ project_id: m.project_id, member_id: m.id, project_name: db.projects[m.project_id].data.name || 'Untitled project', role: m.role, sees_budget: m.sees_budget }));
+    },
+    async acceptInvite(pid, id, name) {
+      const db = load(), m = db.members[pid + '/' + id], p = db.projects[pid];
+      if (!me || !m || m.user_id || m.email.toLowerCase() !== me.email || !p || p.deleted) throw new Error('Invitation is no longer available');
+      m.user_id = me.id; if (name) m.name = name;
+      store(db); emit('members', 'UPDATE', m);
     },
     async pull() {
       await delay(); const db = load();
       return {
-        projects: Object.values(db.projects).filter(p => !p.deleted && canSee(db, 'projects', p)),
+        projects: Object.values(db.projects).filter(p => !p.deleted && canSee(db, 'projects', p)).map(p => visibleRow(db, 'projects', p)),
         members: Object.values(db.members).filter(m => canSee(db, 'members', m)),
-        entities: Object.values(db.entities).filter(e => !e.deleted && canSee(db, 'entities', e)),
+        entities: Object.values(db.entities).filter(e => !e.deleted && canSee(db, 'entities', e)).map(e => visibleRow(db, 'entities', e)),
       };
     },
     async upsert(table, rows) {
@@ -102,15 +137,44 @@ function mockBackend() {
         const key = table === 'projects' ? r.id : r.project_id + '/' + r.id, old = db[table][key];
         if (table === 'projects') { if (old ? !['owner', 'editor'].includes(role(db, r.id)) : false) throw new PermissionError('row-level security'); }
         else if (table === 'members') { if (role(db, r.project_id) !== 'owner') throw new PermissionError('row-level security'); }
-        else if (!['owner', 'editor'].includes(role(db, r.project_id)) || (r.kind === 'expense' && !seesBudget(db, r.project_id))) throw new PermissionError('row-level security');
+        else if (!['owner', 'editor'].includes(role(db, r.project_id)) ||
+          (!seesBudget(db, r.project_id) && ([r, old].filter(Boolean).some(x => x.kind === 'expense' || (x.kind === 'activity' && x.data.budgetPrivate !== false))))) throw new PermissionError('row-level security');
         const row = { ...(old || (table === 'projects' ? { owner: me.id, deleted: false } : {})), ...r, updated_at: new Date().toISOString(), updated_by: me.id };
+        if (table === 'projects') {
+          row.data = { ...r.data };
+          if ('budget' in row.data) {
+            if (old && !seesBudget(db, r.id)) throw new PermissionError('Permission denied for project budget');
+            if (row.data._budgetVersion !== 1) throw new Error('Update Plot before changing budget information');
+          } else if (old && 'budget' in old.data) row.data.budget = old.data.budget;
+          delete row.data._budgetVersion;
+        }
+        if (table === 'entities' && r.kind === 'item') {
+          row.data = { ...r.data };
+          const fields = ['price', 'rate', 'expenseId'];
+          if (fields.some(k => k in row.data)) {
+            if (!seesBudget(db, r.project_id)) throw new PermissionError('Permission denied for shopping prices');
+            if (row.data._budgetVersion !== 1) throw new Error('Update Plot before changing shopping prices');
+          } else if (old) for (const k of fields) if (k in old.data) row.data[k] = old.data[k];
+          delete row.data._budgetVersion;
+          if (old && row.data.expenseId) {
+            const expense = db.entities[r.project_id + '/' + row.data.expenseId];
+            if (expense && expense.kind === 'expense' && expense.data.itemId === r.id) {
+              if (row.deleted && !seesBudget(db, r.project_id)) { delete expense.data.itemId; for (const k of fields) delete row.data[k]; emit('entities', 'UPDATE', expense); }
+              else if (!row.deleted && (old.data.name !== row.data.name || old.data.store !== row.data.store || old.data.bought !== row.data.bought)) {
+                Object.assign(expense.data, { name: row.data.name, status: row.data.bought ? 'paid' : 'unpaid', vendor: row.data.store || expense.data.vendor || '' });
+                emit('entities', 'UPDATE', expense);
+              }
+            }
+          }
+        }
+        if (table === 'members' && old?.user_id && !row.user_id && old.email.toLowerCase() === row.email.toLowerCase()) row.user_id = old.user_id;
         db[table][key] = row; store(db); emit(table, old ? 'UPDATE' : 'INSERT', row);
       }
     },
     async deleteProject(id) { const db = load(); if (role(db, id) !== 'owner') throw new PermissionError('Only the owner can delete this project'); db.projects[id].deleted = true; store(db); emit('projects', 'UPDATE', db.projects[id]); },
     async deleteMember(pid, id) { const db = load(); if (role(db, pid) !== 'owner') throw new PermissionError('row-level security'); const row = db.members[pid + '/' + id]; delete db.members[pid + '/' + id]; store(db); emit('members', 'DELETE', null, row); },
     subscribe(onRow) {
-      const h = e => { const { table, type, row } = e.data; const db = load(); if (type === 'DELETE' || (row && canSee(db, table, row))) onRow(table, type, row || {}, {}); };
+      const h = e => { const { table, type, row } = e.data; const db = load(); if (type === 'DELETE' || (row && canSee(db, table, row))) onRow(table, type, row ? visibleRow(db, table, row) : {}, {}); };
       bc.addEventListener('message', h); return () => bc.removeEventListener('message', h);
     },
     async uploadReceipt(path, blob) { const db = load(); db.files[path] = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); }); store(db); },

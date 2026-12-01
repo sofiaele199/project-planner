@@ -1,5 +1,5 @@
 // Offline support: network first for the app's own files, cached copy when there is no signal.
-const CACHE = 'planner-v4';
+const CACHE = 'planner-v8';
 const SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'backend.js', 'sync.js', 'app.js', 'manifest.webmanifest', 'favicon.png', 'favicon-32.png'];
 
 self.addEventListener('install', e => {
@@ -24,4 +24,20 @@ self.addEventListener('fetch', e => {
       return res;
     }).catch(() => caches.match(e.request).then(r => r || caches.match('index.html')))
   );
+});
+
+self.addEventListener('push', e => {
+  let kind = '';
+  try { kind = e.data?.json()?.kind; } catch {}
+  const body = kind === 'invite' ? 'You have a project invitation.' : 'Someone changed a project you share.';
+  e.waitUntil(self.registration.showNotification('Plot', { body, icon: 'icon-180.png', badge: 'favicon-32.png' }));
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async windows => {
+    const app = windows.find(w => new URL(w.url).origin === self.location.origin);
+    if (app) { await app.focus(); return; }
+    await clients.openWindow('./');
+  }));
 });
