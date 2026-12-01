@@ -275,3 +275,15 @@ form.foreign:has(input[name=status][value=paid]:checked) .only-paid-foreign { di
 @media (hover: hover) {
   .row:is(button):hover, .pcard:hover { border-color: #cbd5d0; }
 }
+
+/* Welcome / sign in */
+.splash { background: var(--bg); }
+.welcome { justify-content: center; padding-bottom: calc(24px + var(--safe-b)); }
+.welcome-top { text-align: center; padding: calc(40px + var(--safe-t)) 28px 24px; }
+.welcome-top img { margin: 0 auto 16px; border-radius: 20px; box-shadow: 0 8px 24px rgba(22, 33, 28, .12); }
+.welcome-top h1 { font-size: 30px; font-weight: 800; letter-spacing: -.02em; }
+.welcome-top p { color: var(--muted); margin-top: 8px; font-size: 15px; }
+.welcome form h2 { font-size: 20px; font-weight: 700; margin-bottom: 6px; }
+.welcome form > p { font-size: 13.5px; margin-bottom: 14px; }
+.welcome .link { display: block; margin: 12px auto 0; color: var(--muted); font-size: 13.5px; text-decoration: underline; }
+.welcome .content { flex: none; padding-bottom: 0; }

@@ -7,7 +7,7 @@
 const Sync = (() => {
   const B = window.Backend;
   const KINDS = { expense: 'expenses', task: 'tasks', item: 'items', guest: 'guests', activity: 'activity' };
-  let user = null, snap = {}, queue = {}, status = 'local', flushing = false, unsub = null, renderT, flushT;
+  let ready = !B, user = null, snap = {}, queue = {}, status = 'local', flushing = false, unsub = null, renderT, flushT;
 
   const cloudKey = () => `planner.cloud.${user.id}`;
   const enabled = () => !!B;
@@ -227,13 +227,15 @@ const Sync = (() => {
   async function init() {
     if (!B) return;
     B.onAuthChange(u => { if (u && (!user || u.id !== user.id)) start(u); else if (!u && user) stop(); });
-    const u = await B.user();
-    if (u) await start(u); else if (localStorage.getItem('planner.session')) stop();
+    let u = null; try { u = await B.user(); } catch (e) { console.warn('session check failed:', e.message); }
+    ready = true;
+    if (u) await start(u); else if (localStorage.getItem('planner.session')) stop(); else render();
   }
 
   return {
     init, changed, enabled, signedIn, adopt, pull, setStatus,
     get user() { return user; },
+    get ready() { return ready; },
     get pending() { return Object.keys(queue).length; },
     cachedSession() { // open straight into the account's saved copy, before the network answers
       const id = localStorage.getItem('planner.session'); if (!id || !B) return null;

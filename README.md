@@ -24,7 +24,7 @@ Then open http://localhost:5173. To use it on a phone, put the `planner` folder 
 
 ## Accounts and sync
 
-You sign in with your email and a 6-digit code. Projects then sync live between people and devices.
+When accounts are connected, the app opens on a sign-in screen and shows nothing until you sign in with your email and a 6-digit code. Projects then sync live between people and devices.
 
 - **Roles:** Owner, Editor and Viewer, with a per-person "Can see the budget" switch. The database enforces these rules.
 - **Invites:** owners invite people by email, and the invite opens in your mail app. Invited people sign in with that email address and the project appears for them.

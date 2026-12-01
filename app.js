@@ -240,11 +240,32 @@ function go(hash) { if (location.hash === hash) render(); else location.hash = h
 
 function render() {
   const a = document.activeElement, focusId = a?.id, sel = a && 'selectionStart' in a ? [a.selectionStart, a.selectionEnd] : null;
-  const r = route();
-  $('#app').innerHTML = r.view === 'home' ? viewHome() : viewProject(proj(r.id), r.tab);
-  document.body.classList.toggle('readonly', r.view === 'project' && !canEdit(proj(r.id)));
+  const r = route(), gate = needsSignIn();
+  $('#app').innerHTML = gate ? (Sync.ready ? viewWelcome() : '<div class="screen splash"></div>') : r.view === 'home' ? viewHome() : viewProject(proj(r.id), r.tab);
+  document.body.classList.toggle('readonly', !gate && r.view === 'project' && !canEdit(proj(r.id)));
+  if (gate) closeSheet();
   if (focusId && $('#' + focusId) && !ui.sheet) { const el = $('#' + focusId); el.focus(); if (sel) try { el.setSelectionRange(...sel); } catch {} }
   bindSwipes(); bindBoard(); Sync.setStatus();
+}
+
+// ───────────────────────── Welcome / sign in ─────────────────────────
+// With accounts switched on, nothing is shown until someone signs in.
+const needsSignIn = () => Sync.enabled() && !Sync.user && !localStorage.getItem('planner.session');
+function viewWelcome() {
+  const form = ui.signinEmail
+    ? `<form class="card" data-f="verify"><h2>Check your email</h2>
+        <p class="muted">We sent a 6-digit code to <b>${h(ui.signinEmail)}</b>. ${Sync.backend.kind === 'mock' ? '(Test mode: the code is 000000.)' : 'You can also tap the link in that email.'}</p>
+        <label class="field"><input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" required autofocus class="amount" style="letter-spacing:.3em" aria-label="6-digit code"></label>
+        <button class="btn block">Sign in</button><button type="button" class="link" data-a="changeEmail">Use a different email</button></form>`
+    : `<form class="card" data-f="signin"><h2>Sign in</h2>
+        <p class="muted">Use your email. No password: we send you a code. New here? This creates your free account.</p>
+        <label class="field"><input name="email" type="email" placeholder="name@email.com" required autocomplete="email" aria-label="Email"></label>
+        <button class="btn block">Email me a code</button></form>`;
+  return `<div class="screen welcome">
+    <div class="welcome-top"><img src="icon.svg" alt="" width="72" height="72"><h1>Project Planner</h1>
+      <p>Budgets, tasks, shopping lists and guests for every project, shared live with your team.</p></div>
+    <main class="content">${form}</main>
+  </div>`;
 }
 
 // ───────────────────────── Home ─────────────────────────
@@ -277,7 +298,7 @@ function viewHome() {
   const past = S.projects.filter(p => p.date && p.date < t);
   const rem = reminders().length;
   return `<div class="screen home">
-    <div class="home-head"><div><small>${fmtLong(t)}</small><h1>Your projects</h1><button id="syncStatus" class="sync" data-a="sheet" data-s="settings"></button>${Sync.enabled() && !Sync.user ? `<button class="sync" data-a="sheet" data-s="settings">Sign in to share and sync</button>` : ''}</div>
+    <div class="home-head"><div><small>${fmtLong(t)}</small><h1>Your projects</h1><button id="syncStatus" class="sync" data-a="sheet" data-s="settings"></button></div>
       <div style="display:flex;gap:8px"><button class="icon-btn" data-a="sheet" data-s="settings" aria-label="Settings">${I.gear}</button><button class="icon-btn" data-a="sheet" data-s="reminders" aria-label="Reminders">${I.bell}${rem ? '<i class="dot"></i>' : ''}</button></div></div>
     <main class="content">
       <div class="hero"><small>This week</small>
@@ -682,7 +703,7 @@ const A = {
   guestFilter: el => { ui.guestFilter = el.dataset.v; render(); },
   checkinMode: () => { ui.checkin = !ui.checkin; ui.guestSearch = ''; render(); },
   signOut: async () => { if (!confirm('Sign out on this device?')) return; closeSheet(); await Sync.backend.signOut(); },
-  changeEmail: () => { ui.signinEmail = ''; renderSheet(); },
+  changeEmail: () => { ui.signinEmail = ''; ui.sheet ? renderSheet() : render(); },
   copyLink: async () => { try { await navigator.clipboard.writeText(appUrl()); toast('Link copied. They sign in with the email you added.'); } catch { prompt('Copy this link', appUrl()); } },
   toggleTask: el => toggleTask(el.dataset.id),
   toggleItem: el => {
@@ -855,7 +876,7 @@ const F = {
   },
   async signin(f) {
     const email = new FormData(f).get('email').trim().toLowerCase();
-    try { await Sync.backend.sendCode(email); ui.signinEmail = email; renderSheet(); }
+    try { await Sync.backend.sendCode(email); ui.signinEmail = email; ui.sheet ? renderSheet() : render(); }
     catch (e) { toast(/rate|seconds/i.test(e.message) ? 'Please wait a minute before asking for another code' : 'Couldn’t send the code: ' + e.message); }
   },
   async verify(f) {
