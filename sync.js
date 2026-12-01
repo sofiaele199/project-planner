@@ -284,6 +284,7 @@ const Sync = (() => {
     await Promise.all([pull(), refreshInvitations(), refreshPush()]);
     if (user !== u) return;
     offerUpload();
+    if (typeof askPush === 'function') setTimeout(askPush, 800);
   }
   // Projects made on this device before signing in (not the samples) can move into the account.
   function offerUpload() {

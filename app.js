@@ -232,6 +232,7 @@ const I = {
   list: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
   board: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg>',
   more: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+  edit: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
   gear: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 19.4a1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 1.2 14H1a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 2.6 7a1.7 1.7 0 0 0-.3-1.8l-.1-.1A2 2 0 1 1 5 2.3l.1.1A1.7 1.7 0 0 0 7 2.6 1.7 1.7 0 0 0 8 1.1V1a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8"/></svg>',
 };
 
@@ -324,7 +325,7 @@ function viewProject(p, tab) {
   const body = { budget: tabBudget, tasks: tabTasks, buy: tabBuy, guests: tabGuests, people: tabPeople }[tab] || (seesBudget(p) ? tabBudget : tabTasks);
   return `<div class="screen project">
     <header class="top"><a class="icon-btn" href="#/" aria-label="All projects">${I.back}</a>
-      <div class="title">${p.date ? `<small>${fmtDay(p.date)}</small>` : ''}<b>${h(p.name)}</b></div>
+      ${canEdit(p) ? `<button class="title" data-a="sheet" data-s="details" aria-label="Edit name, date${seesBudget(p) ? ' and budget' : ''}"><small>${p.date ? fmtDay(p.date) : 'Add a date'} ${I.edit}</small><b>${h(p.name)}</b></button>` : `<div class="title">${p.date ? `<small>${fmtDay(p.date)}</small>` : ''}<b>${h(p.name)}</b></div>`}
       <div style="display:flex;gap:8px"><a class="icon-btn" href="#/p/${p.id}/people" aria-label="People and settings">${I.addUser}</a><button class="icon-btn" data-a="sheet" data-s="projectMenu" aria-label="Export or delete project">${I.more}</button></div></header>
     <main class="content">${body(p)}</main>
     <nav class="tabbar"><div class="inner">${tabs.map(([k, l, ic]) => `<a href="#/p/${p.id}/${k}" class="${tab === k ? 'on' : ''}">${ic}${l}</a>`).join('')}</div></nav>
@@ -368,7 +369,7 @@ function tabBudget(p) {
   }
   return `<div class="hero ${over ? 'over' : ''}"><small>${over ? 'Over budget' : 'Remaining'}</small>
       <div class="big num">${money(Math.abs(b.remaining), p.currency)}</div>
-      <div class="sub">of ${money(p.budget, p.currency)} budget</div>
+      <div class="sub">of ${money(p.budget, p.currency)} budget${canEdit(p) ? ` <button class="hero-edit" data-a="sheet" data-s="details">Edit</button>` : ''}</div>
       <div class="bar"><i style="width:${over ? 100 : sp}%"></i>${over ? '' : `<i style="width:${cm}%"></i>`}</div>
       <div class="legend"><span>Spent ${money(b.spent, p.currency)}</span><span>Committed ${money(b.committed, p.currency)}</span></div></div>
     ${low ? `<div class="note amber">Less than 10% of the budget is left.</div>` : ''}
@@ -489,16 +490,18 @@ function tabPeople(p) {
       ${p.people.map(x => `<div class="person">${avatar(p, x.id, 'lg')}<div class="main"><b>${x.id === mine ? 'You' : h(x.name)}</b><small>${h(sub(x))}</small></div>${inviteBtn(x)}${owner && x.role !== 'owner' ? roleSel(x) : ''}</div>
         ${owner && x.role !== 'owner' ? `<div class="toggle-row" style="margin:0 0 8px">Can see the budget<label class="switch"><input type="checkbox" data-c="personBudget" data-id="${x.id}" ${x.seesBudget ? 'checked' : ''}><span></span></label></div>` : ''}`).join('')}
     </div>
-    ${canEdit(p) ? `<form class="card" data-f="project" style="margin-bottom:12px"><div class="group-label" style="margin-top:0">Project settings</div>
-      <label class="field"><span>Name</span><input name="name" value="${h(p.name)}" required></label>
-      <div class="${seesBudget(p) ? 'two' : ''}"><label class="field"><span>Event date</span><input name="date" type="date" value="${p.date || ''}"></label>
-      ${seesBudget(p) ? `<label class="field"><span>Base currency</span><select name="currency">${CURRENCIES.map(c => `<option ${p.currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>` : ''}</div>
-      ${seesBudget(p) ? `<label class="field"><span>Total budget (${p.currency})</span><input name="budget" inputmode="decimal" value="${p.budget}"></label>` : ''}
-      <button class="btn block">Save settings</button></form>` : ''}
+    ${canEdit(p) ? `<form class="card" data-f="project" style="margin-bottom:12px"><div class="group-label" style="margin-top:0">Project settings</div>${projectFields(p)}</form>` : ''}
     <div class="card" style="margin-bottom:12px"><div class="group-label" style="margin-top:0">Export</div><div class="actions" style="flex-wrap:wrap">${seesBudget(p) ? '<button class="btn soft sm" data-a="exportBudget">Budget to Excel</button>' : ''}<button class="btn soft sm" data-a="exportGuests">Guests to Excel</button><button class="btn soft sm" data-a="printSummary">One-page summary (PDF)</button><button class="btn soft sm" data-a="printReport">Full report (PDF)</button><button class="btn soft sm" data-a="exportProject">Project data (JSON)</button></div></div>
     <div class="group-label">Recent activity</div>
     ${activity.length ? `<ul class="activity">${activity.slice(0, 15).map(a => `<li><b>${h(a.who)}</b> ${h(a.text)}<small>${ago(a.at)}</small></li>`).join('')}</ul>` : '<p class="muted">Nothing yet.</p>'}
     ${owner ? '<button class="btn danger block" style="margin-top:20px" data-a="deleteProject">Delete project</button>' : ''}`;
+}
+function projectFields(p) {
+  return `<label class="field"><span>Name</span><input name="name" value="${h(p.name)}" required></label>
+      <div class="${seesBudget(p) ? 'two' : ''}"><label class="field"><span>Event date</span><input name="date" type="date" value="${p.date || ''}"></label>
+      ${seesBudget(p) ? `<label class="field"><span>Base currency</span><select name="currency">${CURRENCIES.map(c => `<option ${p.currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>` : ''}</div>
+      ${seesBudget(p) ? `<label class="field"><span>Total budget (${p.currency})</span><input name="budget" inputmode="decimal" value="${p.budget}"></label>` : ''}
+      <button class="btn block">Save</button>`;
 }
 const appUrl = () => location.origin + location.pathname;
 function inviteMail(p, x) {
@@ -535,7 +538,8 @@ function renderSheet() {
   if (!ui.sheet) return closeSheet();
   const { type, id } = ui.sheet, r = route(), p = r.view === 'project' ? proj(r.id) : null;
   if (type === 'expense' && p && !seesBudget(p)) { closeSheet(); return toast('Budget is private'); }
-  const fn = { expense: sheetExpense, task: sheetTask, item: sheetItem, guest: sheetGuest, newProject: sheetNewProject, reminders: sheetReminders, settings: sheetSettings, importGuests: sheetImport, projectMenu: sheetProjectMenu }[type];
+  const fn = { expense: sheetExpense, task: sheetTask, item: sheetItem, guest: sheetGuest, newProject: sheetNewProject, reminders: sheetReminders, settings: sheetSettings, importGuests: sheetImport, projectMenu: sheetProjectMenu, details: sheetDetails, pushPrompt: sheetPushPrompt }[type];
+  if (type === 'details' && (!p || !canEdit(p))) return closeSheet();
   const [title, body] = fn(p, id);
   $('#sheet').innerHTML = `<div class="overlay" data-a="overlay"><div class="panel" role="dialog" aria-modal="true" aria-label="${h(title)}"><div class="panel-head"><h2>${h(title)}</h2><button class="icon-btn" data-a="close" aria-label="Close">${I.x}</button></div>${body}</div></div>`;
   const first = $('#sheet [autofocus]'); if (first && matchMedia('(hover:hover)').matches) first.focus();
@@ -699,6 +703,24 @@ function sheetSettings() {
     <p class="muted" style="font-size:13.5px">iPhone: open in Safari, tap Share, then “Add to Home Screen”. Android: open in Chrome, tap ⋮, then “Install app”.</p>`];
 }
 
+function sheetDetails(p) {
+  return [seesBudget(p) ? 'Date and budget' : 'Project details', `<form data-f="project">${projectFields(p)}</form>`];
+}
+function sheetPushPrompt() {
+  return ['Turn on notifications?', `<p class="muted" style="margin-bottom:16px">Get a notification when you’re invited to a project or someone changes one you share, even when Plot is closed.</p>
+    <button class="btn block" data-a="enablePush">Turn on notifications</button>
+    <button class="btn ghost block" style="margin-top:10px" data-a="close">Not now</button>
+    <p class="muted" style="font-size:12.5px;margin-top:10px">You can change this any time in Settings.</p>`];
+}
+// Asked once per account on each device, right after sign-in. iOS only shows its permission prompt after a tap.
+function askPush() {
+  if (!Sync.user || Sync.pushState !== 'disabled' || ui.sheet || !('Notification' in window) || Notification.permission !== 'default') return;
+  const key = `planner.pushAsked.${Sync.user.id}`;
+  if (localStorage.getItem(key)) return;
+  localStorage.setItem(key, '1');
+  openSheet('pushPrompt');
+}
+
 function sheetProjectMenu(p) {
   const owner = myRole(p) === 'owner';
   return [p.name, `<div class="group-label" style="margin-top:0">Export</div>
@@ -739,8 +761,9 @@ const A = {
   refreshInvites: () => Sync.refreshInvitations(),
   enablePush: async el => {
     el.disabled = true;
-    try { await Sync.enablePush(); renderSheet(); toast('Notifications enabled'); }
-    catch (e) { await Sync.refreshPush(); renderSheet(); toast('Couldn’t enable notifications: ' + e.message); }
+    const prompt = ui.sheet?.type === 'pushPrompt', done = () => prompt ? closeSheet() : renderSheet();
+    try { await Sync.enablePush(); done(); toast('Notifications enabled'); }
+    catch (e) { await Sync.refreshPush(); done(); toast('Couldn’t enable notifications: ' + e.message); }
   },
   disablePush: async el => {
     el.disabled = true;
@@ -959,7 +982,7 @@ const F = {
       for (const e of p.expenses) { const r = await getRate(e.currency, cur, e.rateDate || today()); e.rate = r?.rate ?? null; e.baseOverride = null; }
       for (const it of p.items) { const r = await getRate(it.currency, cur); it.rate = r?.rate ?? null; }
     }
-    log(p, 'updated project settings'); save(); render(); toast('Saved');
+    log(p, 'updated project settings'); save(); if (ui.sheet?.type === 'details') closeSheet(); render(); toast('Saved');
   },
   async settings(f) {
     const name = new FormData(f).get('name').trim(); S.me = { name };
