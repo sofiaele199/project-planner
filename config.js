@@ -1,6 +1,6 @@
-// Fill these in from Supabase → Project Settings → API (see SETUP.md).
-// The anon key is meant to be public: the access rules in supabase/schema.sql protect the data.
+// Supabase project "project-planner". The anon key is meant to be public:
+// the access rules in supabase/schema.sql protect the data.
 window.PLANNER_CONFIG = {
-  supabaseUrl: '',
-  supabaseAnonKey: '',
+  supabaseUrl: 'https://wgcshvmavisszlzazrpv.supabase.co',
+  supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndnY3Nodm1hdmlzc3psemF6cnB2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxNDE1NTQsImV4cCI6MjExMTcxNzU1NH0.8Sp9vxHFpyUvq3t2_NiCb7Ol5Oo6P-h-eJy4iF8AlPk',
 };
