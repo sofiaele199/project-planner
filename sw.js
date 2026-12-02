@@ -1,5 +1,5 @@
 // Offline support: network first for the app's own files, cached copy when there is no signal.
-const CACHE = 'planner-v11';
+const CACHE = 'planner-v12';
 const SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'backend.js', 'sync.js', 'app.js', 'manifest.webmanifest', 'favicon.png', 'favicon-32.png', 'asterlane.png'];
 
 self.addEventListener('install', e => {
@@ -14,7 +14,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
   // Exchange rates are cached by the app itself; let them go straight to the network.
-  if (url.hostname.includes('frankfurter') || url.hostname.endsWith('supabase.co')) return;
+  if (url.hostname.includes('frankfurter') || url.hostname.endsWith('supabase.co') || url.pathname.startsWith('/_vercel/')) return;
   e.respondWith(
     fetch(e.request).then(res => {
       if (res.ok && (url.origin === location.origin || url.hostname.includes('fonts.g') || url.hostname === 'cdn.jsdelivr.net')) {
