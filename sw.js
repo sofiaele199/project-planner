@@ -1,5 +1,5 @@
 // Offline support: network first for the app's own files, cached copy when there is no signal.
-const CACHE = 'planner-v9';
+const CACHE = 'planner-v10';
 const SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'backend.js', 'sync.js', 'app.js', 'manifest.webmanifest', 'favicon.png', 'favicon-32.png'];
 
 self.addEventListener('install', e => {

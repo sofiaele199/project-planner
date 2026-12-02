@@ -25,7 +25,7 @@ Then open http://localhost:5173. To use it on a phone, put the `planner` folder 
 
 ## Accounts and sync
 
-When accounts are connected, the app opens on a sign-in screen and shows nothing until you sign in with your email and a 6-digit code. Projects then sync live between people and devices.
+When accounts are connected, the app opens on a sign-in screen and shows nothing until you sign in with your email and a 8-digit code. Projects then sync live between people and devices.
 
 - **Roles and budget privacy:** Owners can grant individual Editors or Viewers budget access using "Can see the budget"; new invitations do not have it by default. Supabase restricts budgets, expenses, receipts and shopping prices to authorized people. Existing grants are retained when upgrading.
 - **Invites:** owners invite people by email, and the invite opens in your mail app. Invited people sign in with that email address and accept the invitation under the notification bell before the project appears.

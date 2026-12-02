@@ -49,7 +49,7 @@ Revoking access prevents future authorized reads but cannot erase information so
 In Supabase, go to **Authentication**:
 
 1. Under **URL Configuration**, set **Site URL** to your Vercel address. Add the same address under **Redirect URLs**.
-2. Under **Emails → Magic Link** (it may be labelled "Magic link or OTP"), make the message include the 6-digit code. The code matters on iPhone: a link opens Safari instead of the installed app, but a code works anywhere. Add this line:
+2. Under **Emails → Magic Link** (it may be labelled "Magic link or OTP"), make the message include the 8-digit code. The code matters on iPhone: a link opens Safari instead of the installed app, but a code works anywhere. Add this line:
 
    ```
    <h2>Your code: {{ .Token }}</h2>
