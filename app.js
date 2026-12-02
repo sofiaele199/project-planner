@@ -677,8 +677,7 @@ function sheetReminders() {
 function accountSection() {
   if (!Sync.enabled()) return `<div class="note amber" style="margin-top:0">Accounts aren’t connected yet, so projects stay on this device. See SETUP.md to switch them on.</div>`;
   if (Sync.user) return `<div class="card" style="margin-bottom:16px"><div class="group-label" style="margin-top:0">Account</div>
-      <p style="font-weight:600">${h(Sync.user.email)}</p><p class="muted" style="font-size:13.5px;margin:2px 0 12px">Your projects sync to every device you sign in on.${Sync.pending ? ` ${Sync.pending} change${Sync.pending > 1 ? 's' : ''} waiting to upload.` : ''}</p>
-      <button class="btn ghost sm" data-a="signOut">Sign out</button></div>`;
+      <p style="font-weight:600">${h(Sync.user.email)}</p><p class="muted" style="font-size:13.5px;margin:2px 0 12px">Your projects sync to every device you sign in on.${Sync.pending ? ` ${Sync.pending} change${Sync.pending > 1 ? 's' : ''} waiting to upload.` : ''}</p></div>`;
   if (ui.signinEmail) return `<form class="card" data-f="verify" style="margin-bottom:16px"><div class="group-label" style="margin-top:0">Sign in</div>
       <p class="muted" style="font-size:13.5px;margin-bottom:12px">We emailed an 8-digit code to <b>${h(ui.signinEmail)}</b>. ${Sync.backend.kind === 'mock' ? '(Test mode: the code is 000000.)' : 'You can also tap the link in that email.'}</p>
       <label class="field"><input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="12345678" required autofocus class="amount" style="letter-spacing:.3em"></label>
@@ -701,7 +700,8 @@ function sheetSettings() {
     <p class="muted" style="font-size:13.5px;margin-bottom:10px">${local ? 'Your projects are saved on this device only. Export a backup now and then, or to move to another device.' : 'Your projects are stored in your account. You can still download a copy.'}</p>
     <div class="menu-list"><button class="row" data-a="exportBackup">Export backup file</button>${local ? `<label class="row" style="cursor:pointer">Restore from backup…<input type="file" accept="application/json,.json" data-c="restore" hidden></label>` : ''}</div>
     <div class="group-label">Install on your phone</div>
-    <p class="muted" style="font-size:13.5px">iPhone: open in Safari, tap Share, then “Add to Home Screen”. Android: open in Chrome, tap ⋮, then “Install app”.</p>`];
+    <p class="muted" style="font-size:13.5px">iPhone: open in Safari, tap Share, then “Add to Home Screen”. Android: open in Chrome, tap ⋮, then “Install app”.</p>
+    ${Sync.user ? `<button class="btn ghost block signout" data-a="signOut">Sign out</button><p class="muted" style="font-size:12.5px;margin-top:8px;text-align:center">Signed in as ${h(Sync.user.email)}</p>` : ''}`];
 }
 
 function sheetDetails(p) {
@@ -755,7 +755,7 @@ const A = {
   checkinMode: () => { ui.checkin = !ui.checkin; ui.guestSearch = ''; render(); },
   signOut: async () => {
     if (!confirm('Sign out on this device?')) return;
-    try { await Sync.disablePush(); closeSheet(); await Sync.backend.signOut(); }
+    try { await Sync.disablePush().catch(() => {}); closeSheet(); await Sync.backend.signOut(); }
     catch (e) { toast('Couldn’t sign out: ' + e.message); }
   },
   changeEmail: () => { ui.signinEmail = ''; ui.sheet ? renderSheet() : render(); },
