@@ -260,7 +260,7 @@ const needsSignIn = () => Sync.enabled() && !Sync.user && !localStorage.getItem(
 function viewWelcome() {
   const form = ui.signinEmail
     ? `<form class="card" data-f="verify"><h2>Check your email</h2>
-        <p class="muted">We sent a 8-digit code to <b>${h(ui.signinEmail)}</b>. ${Sync.backend.kind === 'mock' ? '(Test mode: the code is 000000.)' : 'You can also tap the link in that email.'}</p>
+        <p class="muted">We sent an 8-digit code to <b>${h(ui.signinEmail)}</b>. ${Sync.backend.kind === 'mock' ? '(Test mode: the code is 000000.)' : 'You can also tap the link in that email.'}</p>
         <label class="field"><input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="12345678" required autofocus class="amount" style="letter-spacing:.3em" aria-label="8-digit code"></label>
         <button class="btn block">Sign in</button><button type="button" class="link" data-a="changeEmail">Use a different email</button></form>`
     : `<form class="card" data-f="signin"><h2>Sign in</h2>
@@ -271,6 +271,7 @@ function viewWelcome() {
     <div class="welcome-top"><img src="favicon.png" alt="" width="76" height="76"><h1>PLOT</h1><p class="tagline">Projects, taking shape.</p>
       <p>Budgets, tasks, shopping lists and guests for every project, shared live with your team.</p></div>
     <main class="content">${form}</main>
+    <p class="powered">Powered by <img src="asterlane.png" alt="Asterlane" width="72" height="19"></p>
   </div>`;
 }
 
@@ -679,7 +680,7 @@ function accountSection() {
       <p style="font-weight:600">${h(Sync.user.email)}</p><p class="muted" style="font-size:13.5px;margin:2px 0 12px">Your projects sync to every device you sign in on.${Sync.pending ? ` ${Sync.pending} change${Sync.pending > 1 ? 's' : ''} waiting to upload.` : ''}</p>
       <button class="btn ghost sm" data-a="signOut">Sign out</button></div>`;
   if (ui.signinEmail) return `<form class="card" data-f="verify" style="margin-bottom:16px"><div class="group-label" style="margin-top:0">Sign in</div>
-      <p class="muted" style="font-size:13.5px;margin-bottom:12px">We emailed a 8-digit code to <b>${h(ui.signinEmail)}</b>. ${Sync.backend.kind === 'mock' ? '(Test mode: the code is 000000.)' : 'You can also tap the link in that email.'}</p>
+      <p class="muted" style="font-size:13.5px;margin-bottom:12px">We emailed an 8-digit code to <b>${h(ui.signinEmail)}</b>. ${Sync.backend.kind === 'mock' ? '(Test mode: the code is 000000.)' : 'You can also tap the link in that email.'}</p>
       <label class="field"><input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="12345678" required autofocus class="amount" style="letter-spacing:.3em"></label>
       <button class="btn block">Sign in</button><button type="button" class="muted" style="margin-top:10px;font-size:13.5px;text-decoration:underline" data-a="changeEmail">Use a different email</button></form>`;
   return `<form class="card" data-f="signin" style="margin-bottom:16px"><div class="group-label" style="margin-top:0">Sign in to share and sync</div>
